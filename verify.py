@@ -24,7 +24,14 @@ def verify(env, model, EPISODES):
     steps = 0
     max_num = 0
     while not done:
-      action = model.select_action(observation, epsilon=0)
+      # 验证时使用贪婪策略（epsilon=0）
+      # 检查模型是否有 epsilon 参数（DQN）或者是 Rainbow DQN
+      try:
+        action = model.select_action(observation, epsilon=0)
+      except TypeError:
+        # Rainbow DQN 不需要 epsilon 参数
+        action = model.select_action(observation)
+
       observation, reward, done, info = env.step(action)
       observation = one_hot(observation)
       if reward < 0:
@@ -39,7 +46,7 @@ def verify(env, model, EPISODES):
     if env.findMax(env.flatten_matrix()) > highest_num:
       highest_num = env.findMax(env.flatten_matrix())
   average_num = nums / EPISODES
-  print(f"Average max num: {average_num},highest num:{highest_num}")
+  print(f"Average max num: {average_num}, highest num: {highest_num}")
   return average_num, highest_num, illegalMove
 
 if __name__ == "__main__":

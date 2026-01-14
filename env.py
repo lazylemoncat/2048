@@ -32,11 +32,19 @@ class env(gym.Env):
       self.__done = False
 
   def add_two(self, matrix):
-      a = random.randint(0, len(matrix)-1)
-      b = random.randint(0, len(matrix)-1)
-      while matrix[a][b] != 0:
-          a = random.randint(0, len(matrix)-1)
-          b = random.randint(0, len(matrix)-1)
+      # 先找出所有空位
+      empty_cells = []
+      for i in range(len(matrix)):
+          for j in range(len(matrix[i])):
+              if matrix[i][j] == 0:
+                  empty_cells.append((i, j))
+
+      # 如果没有空位，直接返回
+      if not empty_cells:
+          return matrix
+
+      # 从空位中随机选择一个
+      a, b = random.choice(empty_cells)
       matrix[a][b] = 2
       return matrix
 
@@ -98,11 +106,109 @@ class env(gym.Env):
               return False
       return True
 
+  def count_empty_cells(self):
+    """计算空格数量"""
+    count = 0
+    for row in self.matrix:
+      for cell in row:
+        if cell == 0:
+          count += 1
+    return count
+
+  def get_monotonicity_score(self):
+    """计算单调性得分（鼓励大数字排列在边角）"""
+    totals = [0, 0, 0, 0]  # 上、下、左、右
+
+    # 检查左右单调性
+    for row in self.matrix:
+      current = 0
+      next_val = current + 1
+      while next_val < 4:
+        while next_val < 4 and row[next_val] == 0:
+          next_val += 1
+        if next_val >= 4:
+          next_val -= 1
+        current_value = math.log2(row[current]) if row[current] != 0 else 0
+        next_value = math.log2(row[next_val]) if row[next_val] != 0 else 0
+        if current_value > next_value:
+          totals[0] += next_value - current_value
+        elif next_value > current_value:
+          totals[1] += current_value - next_value
+        current = next_val
+        next_val += 1
+
+    # 检查上下单调性
+    for col in range(4):
+      current = 0
+      next_val = current + 1
+      while next_val < 4:
+        while next_val < 4 and self.matrix[next_val][col] == 0:
+          next_val += 1
+        if next_val >= 4:
+          next_val -= 1
+        current_value = math.log2(self.matrix[current][col]) if self.matrix[current][col] != 0 else 0
+        next_value = math.log2(self.matrix[next_val][col]) if self.matrix[next_val][col] != 0 else 0
+        if current_value > next_value:
+          totals[2] += next_value - current_value
+        elif next_value > current_value:
+          totals[3] += current_value - next_value
+        current = next_val
+        next_val += 1
+
+    return max(totals[0], totals[1]) + max(totals[2], totals[3])
+
+  def get_smoothness_score(self):
+    """计算平滑度得分（相邻数字相似）"""
+    smoothness = 0
+    for i in range(4):
+      for j in range(4):
+        if self.matrix[i][j] != 0:
+          value = math.log2(self.matrix[i][j])
+          # 检查右边
+          if j < 3 and self.matrix[i][j + 1] != 0:
+            target_value = math.log2(self.matrix[i][j + 1])
+            smoothness -= abs(value - target_value)
+          # 检查下边
+          if i < 3 and self.matrix[i + 1][j] != 0:
+            target_value = math.log2(self.matrix[i + 1][j])
+            smoothness -= abs(value - target_value)
+    return smoothness
+
+  def get_max_tile_in_corner(self):
+    """检查最大数字是否在角落"""
+    max_val = self.findMax(self.flatten_matrix())
+    corners = [self.matrix[0][0], self.matrix[0][3], self.matrix[3][0], self.matrix[3][3]]
+    return 1.0 if max_val in corners else 0.0
+
   def getReward(self, score, isMerged):
+    """增强的奖励函数，结合多种启发式策略"""
     self.score += score
     reward = float(score)
+
+    # 无效移动惩罚
     if not isMerged:
       reward = -10
+      return reward
+
+    # 基础分数奖励（主要奖励）
+    reward = score
+
+    # 空格奖励（鼓励保持空格）
+    empty_cells = self.count_empty_cells()
+    reward += empty_cells * 0.5
+
+    # 单调性奖励
+    monotonicity = self.get_monotonicity_score()
+    reward += monotonicity * 1.0
+
+    # 平滑度奖励
+    smoothness = self.get_smoothness_score()
+    reward += smoothness * 0.1
+
+    # 最大数字在角落奖励
+    corner_bonus = self.get_max_tile_in_corner()
+    reward += corner_bonus * 5.0
+
     return reward
 
   def step(self, action):

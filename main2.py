@@ -26,7 +26,8 @@ def runModel(env, dqn, logger, batch_size=32, episodes=100, is_train=True):
     while not done:
       observation = env.state
       observation = one_hot(observation)
-      action = dqn.select_action(observation, epsilon=0)
+      # 使用当前的 epsilon 值进行探索
+      action = dqn.select_action(observation)
       new_observation, reward, done, info = env.step(action)
       new_observation = one_hot(new_observation)
       if reward < 0:
@@ -42,13 +43,16 @@ def runModel(env, dqn, logger, batch_size=32, episodes=100, is_train=True):
         dqn.learn(batch_size)
       if done:
         break
+    # 每个 episode 结束后衰减 epsilon
+    if is_train:
+      dqn.decay_epsilon()
 
 def train(env, dqn):
   i = 0
   logger = TrainingLogger()
   loggerIllegalMove = TrainingLogger()
   while True:
-    print("第{}次训练".format(i))
+    print("第{}次训练 (Epsilon: {:.4f})".format(i, dqn.get_epsilon()))
     i += 1
     runModel(env, dqn, logger)
     env.reset()
@@ -61,21 +65,29 @@ def train(env, dqn):
       loggerIllegalMove.plot()
       logger.clear()
       loggerIllegalMove.clear()
-    dqn.update()
+    # 每 5 个训练周期更新目标网络
+    if i % 5 == 0:
+      dqn.update()
 
 def main():
   device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
   env = environment(seed=1)
   dqn = DQN(
-    actions=env.action_space, 
-    input_size=16, 
+    actions=env.action_space,
+    input_size=16,
     output_size=4,
     memory_capacity=10000,
-    path=f"models/model230.pth",
-    device=device
+    lr=0.0001,  # 指定学习率
+    path=None,  # 设置为 None 从头开始训练，或指定模型路径继续训练
+    device=device,
+    # Epsilon-decay 参数
+    epsilon_start=1.0,  # 初始探索率
+    epsilon_end=0.01,   # 最小探索率
+    epsilon_decay=0.995  # 衰减率
   ).to(device)
-  print(f"{dqn.get_train_time()}")
-  print(f"{device}")
+  print(f"训练时间: {dqn.get_train_time()} 秒")
+  print(f"使用设备: {device}")
+  print(f"初始 Epsilon: {dqn.get_epsilon()}")
   thread_train = threading.Thread(target=train, args=(env, dqn))
   thread_train.start()
   # env.render()

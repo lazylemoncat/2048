@@ -19,21 +19,25 @@ from DQN.ReplayMemory import ReplayMemory
 # 定义DQN
 class DQN(torch.nn.Module):
   def __init__(
-      self, 
+      self,
       # 动作集
       actions,
-      # 输入数组长度 
-      input_size, 
+      # 输入数组长度
+      input_size,
       # 输出数组长度
-      output_size, 
+      output_size,
       # 记忆库大小
       memory_capacity=10000,
       # 学习率
-      lr=None, 
+      lr=None,
       # 模型保存路径
       path=None,
       # 设备
-      device='cpu'
+      device='cpu',
+      # epsilon 探索策略参数
+      epsilon_start=1.0,
+      epsilon_end=0.01,
+      epsilon_decay=0.995
     ):
     super(DQN, self).__init__()
     # 开始训练时间
@@ -67,9 +71,19 @@ class DQN(torch.nn.Module):
     # 设备
     self.device = device
     self.last_action = None
+
+    # Epsilon 探索策略参数
+    self.epsilon_start = epsilon_start
+    self.epsilon_end = epsilon_end
+    self.epsilon_decay = epsilon_decay
+    self.epsilon = epsilon_start
     
 
-  def select_action(self, state, epsilon=0.1):
+  def select_action(self, state, epsilon=None):
+    # 如果没有指定 epsilon，使用当前的 epsilon 值
+    if epsilon is None:
+      epsilon = self.epsilon
+
     if random.random() < epsilon:
       return self.actions[random.randint(0, len(self.actions)-1)]
     # 转化为1*n的张量
@@ -82,13 +96,14 @@ class DQN(torch.nn.Module):
       sorted_indices = torch.argsort(arr, descending=True)
       action = self.actions[sorted_indices[0][0].item()]
       return action
-      if action != self.last_action:
-        self.last_action = action
-        return action
-      else:
-        action = self.actions[sorted_indices[0][1].item()]
-        self.last_action = action
-        return action
+
+  def decay_epsilon(self):
+    """衰减 epsilon 值"""
+    self.epsilon = max(self.epsilon_end, self.epsilon * self.epsilon_decay)
+
+  def get_epsilon(self):
+    """获取当前 epsilon 值"""
+    return self.epsilon
     
   def update_priority(self, idxes, current_q_values, expected_q_values):
     # 更新经验的优先级
@@ -148,6 +163,7 @@ class DQN(torch.nn.Module):
     torch.save({
       'state_dict': self.policy_net.state_dict(),
       'train_time': int(time.time() - self.start_time + self.trained_time),
+      'epsilon': self.epsilon,
     }, filename)
 
   def load_model(self, filename='model.pth'):
@@ -160,6 +176,8 @@ class DQN(torch.nn.Module):
       self.target_net.load_state_dict(model_params['state_dict'])
       if 'train_time' in model_params:
         self.trained_time = model_params['train_time']
+      if 'epsilon' in model_params:
+        self.epsilon = model_params['epsilon']
   
   def get_train_time(self):
     if self.path is not None:
